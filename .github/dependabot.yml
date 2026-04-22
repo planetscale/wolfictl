@@ -6,13 +6,19 @@ updates:
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 14
   # actions
   - package-ecosystem: "github-actions"
     directory: "/actions"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 14
 
   - package-ecosystem: gomod
     directory: "/"
     schedule:
       interval: "daily"
+    cooldown:
+      default-days: 14
