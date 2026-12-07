@@ -35,6 +35,19 @@ func GetGitAuth() *gitHttp.BasicAuth {
 	}
 }
 
+// GetGitPushAuth returns the credentials for pushing branches. It uses
+// GITHUB_PR_TOKEN when set, so pushes and pull requests can use a different
+// token from other GitHub API calls, and falls back to GetGitAuth otherwise.
+func GetGitPushAuth() *gitHttp.BasicAuth {
+	if prToken := os.Getenv("GITHUB_PR_TOKEN"); prToken != "" {
+		return &gitHttp.BasicAuth{
+			Username: "abc123",
+			Password: prToken,
+		}
+	}
+	return GetGitAuth()
+}
+
 type URL struct {
 	Scheme       string
 	Host         string
