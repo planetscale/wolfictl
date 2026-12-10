@@ -57,6 +57,11 @@ type Options struct {
 	MaxRetries             int
 	PkgPath                string
 	PackagesToUpdate       map[string]NewVersionResults
+
+	// GitHubPRHTTPClient opens, labels, closes and comments on pull requests.
+	// It uses GITHUB_PR_TOKEN when set, otherwise the same client as
+	// GitHubHTTPClient.
+	GitHubPRHTTPClient *http2.RLHTTPClient
 }
 
 type NewVersionResults struct {
@@ -98,6 +103,10 @@ func New(ctx context.Context) Options {
 		},
 	}
 
+	// Both GitHub clients share one limiter so the combined request rate
+	// stays the same.
+	githubRatelimiter := rate.NewLimiter(rate.Every(5*time.Second), 1)
+
 	options := Options{
 		ReleaseMonitorClient: &http2.RLHTTPClient{
 			Client:      client,
@@ -108,11 +117,18 @@ func New(ctx context.Context) Options {
 			Client: oauth2.NewClient(ctx, ts),
 
 			// 1 request every (n) second(s) to avoid DOS'ing server. https://docs.github.com/en/rest/guides/best-practices-for-integrators?apiVersion=2022-11-28#dealing-with-secondary-rate-limits
-			Ratelimiter: rate.NewLimiter(rate.Every(5*time.Second), 1),
+			Ratelimiter: githubRatelimiter,
 		},
 		Logger:        log.New(log.Writer(), "wolfictl update: ", log.LstdFlags|log.Lmsgprefix),
 		DefaultBranch: "main",
 		ErrorMessages: make(map[string]string),
+	}
+	options.GitHubPRHTTPClient = options.GitHubHTTPClient
+	if prToken := os.Getenv("GITHUB_PR_TOKEN"); prToken != "" {
+		options.GitHubPRHTTPClient = &http2.RLHTTPClient{
+			Client:      oauth2.NewClient(ctx, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: prToken})),
+			Ratelimiter: githubRatelimiter,
+		}
 	}
 	return options
 }
@@ -617,7 +633,7 @@ func (o *Options) proposeChanges(ctx context.Context, repo *git.Repository, ref 
 		PullRequestBaseBranch: o.PullRequestBaseBranch,
 	}
 
-	client := github.NewClient(o.GitHubHTTPClient.Client)
+	client := github.NewClient(o.GitHubPRHTTPClient.Client)
 
 	gitOpts := gh.GitOptions{
 		GithubClient: client,
@@ -644,7 +660,7 @@ func (o *Options) proposeChanges(ctx context.Context, repo *git.Repository, ref 
 	// setup githubReleases auth using standard environment variables
 	pushOpts := &git.PushOptions{
 		RemoteName: "origin",
-		Auth:       wgit.GetGitAuth(),
+		Auth:       wgit.GetGitPushAuth(),
 		Progress:   os.Stdout, // todo remove if this doesn't help: extra logging to help debug intermittent "object not found" when pushing
 	}
 
